@@ -15,6 +15,15 @@ describe Puppet::Type.type(:mysql_grant).provider(:mysql) do
       expect(instances.map(&:name)).to eq(['alice@localhost/db_one.*'])
     end
 
+    it 'canonicalizes the MariaDB replication privilege aliases' do
+      allow(described_class).to receive(:newer_than).and_return(false)
+      expect(described_class).to receive(:mysql_caller).with("SHOW GRANTS FOR 'alice'@'localhost';", 'regular').and_return("GRANT REPLICA MONITOR, REPLICATION REPLICA ON *.* TO 'alice'@'localhost'\n")
+
+      instances = described_class.instances(['alice@localhost'])
+
+      expect(instances.first.privileges).to eq(['REPLICATION SLAVE', 'SLAVE MONITOR'])
+    end
+
     it 'falls back to full user scan when managed user list is empty' do
       allow(described_class).to receive(:newer_than).and_return(false)
       expect(described_class).to receive(:users).and_return(['alice@localhost'])

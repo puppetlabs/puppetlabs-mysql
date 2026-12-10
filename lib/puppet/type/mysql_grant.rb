@@ -6,6 +6,18 @@ Puppet::Type.newtype(:mysql_grant) do
   PUPPET
   ensurable
 
+  # MariaDB accepts the newer replication terms as aliases, but SHOW GRANTS
+  # reports the legacy names. Canonicalize to the legacy names, which every
+  # supported server accepts.
+  def self.canonicalize_privileges(privileges)
+    aliases = {
+      'REPLICA MONITOR' => 'SLAVE MONITOR',
+      'REPLICATION REPLICA' => 'REPLICATION SLAVE',
+      'REPLICATION REPLICA ADMIN' => 'REPLICATION SLAVE ADMIN',
+    }
+    Array(privileges).map { |priv| aliases.fetch(priv, priv) }
+  end
+
   autorequire(:file) { '/root/.my.cnf' }
   autorequire(:mysql_user) { self[:user] }
 
@@ -16,21 +28,24 @@ Puppet::Type.newtype(:mysql_grant) do
     # over the array and there's no way to replace the entire array before it's
     # returned to the provider.
     self[:privileges] = 'ALL' if self[:ensure] == :present && Array(self[:privileges]).size > 1 && self[:privileges].to_s.include?('ALL')
-    # Sort the privileges array in order to ensure the comparision in the provider
-    # self.instances method match.  Otherwise this causes it to keep resetting the
-    # privileges.
-    # rubocop:disable Style/MultilineBlockChain
-    self[:privileges] = Array(self[:privileges]).map { |priv|
-                          # split and sort the column_privileges in the parentheses and rejoin
-                          if priv.include?('(')
-                            type, col = priv.strip.split(%r{\s+|\b}, 2)
-                            "#{type.upcase} (#{col.slice(1...-1).strip.split(%r{\s*,\s*}).sort.join(', ')})"
-                          else
-                            priv.strip.upcase
-                          end
-                        }.uniq.reject { |k| ['GRANT', 'GRANT OPTION'].include?(k) }.sort!
+    self[:privileges] = self.class.normalize_privileges(self[:privileges])
   end
-  # rubocop:enable Style/MultilineBlockChain
+
+  # Sort the privileges array in order to ensure the comparision in the provider
+  # self.instances method match.  Otherwise this causes it to keep resetting the
+  # privileges.
+  def self.normalize_privileges(privileges)
+    munged = Array(privileges).map do |priv|
+      # split and sort the column_privileges in the parentheses and rejoin
+      if priv.include?('(')
+        type, col = priv.strip.split(%r{\s+|\b}, 2)
+        "#{type.upcase} (#{col.slice(1...-1).strip.split(%r{\s*,\s*}).sort.join(', ')})"
+      else
+        priv.strip.upcase
+      end
+    end
+    canonicalize_privileges(munged.uniq.reject { |k| ['GRANT', 'GRANT OPTION'].include?(k) }).sort
+  end
   validate do
     raise(_('mysql_grant: `privileges` `parameter` is required.')) if self[:ensure] == :present && self[:privileges].nil?
     raise(_('mysql_grant: `privileges` `parameter`: PROXY can only be specified by itself.')) if Array(self[:privileges]).size > 1 && Array(self[:privileges]).include?('PROXY')
