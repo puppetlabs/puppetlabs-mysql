@@ -101,5 +101,13 @@ describe Puppet::Type.type(:mysql_grant) do
       )
       expect(user[:privileges]).to eq(['INSERT', 'SELECT (Address, Host)'])
     end
+
+    it 'to the legacy MariaDB replication names' do
+      user = Puppet::Type.type(:mysql_grant).new(
+        name: 'foo@localhost/*.*', table: ['*.*'], user: 'foo@localhost',
+        privileges: ['REPLICA MONITOR', 'REPLICATION REPLICA', 'REPLICATION REPLICA ADMIN']
+      )
+      expect(user[:privileges]).to eq(['REPLICATION SLAVE', 'REPLICATION SLAVE ADMIN', 'SLAVE MONITOR'])
+    end
   end
 end
